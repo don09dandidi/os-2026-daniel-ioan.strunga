@@ -1,0 +1,269 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[romanian]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{booktabs}
+
+\newcommand{\studentgroup}{FAF-242}
+\definecolor{termbg}{rgb}{0.96,0.96,0.96}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+
+\lstset{
+  backgroundcolor=\color{termbg},
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  captionpos=b,
+  frame=single,
+  keepspaces=true,
+  basewidth={0.52em,0.45em},
+  numbers=left,
+  numbersep=6pt,
+  numberstyle=\tiny\color{codegray},
+  showstringspaces=false,
+  tabsize=8
+}
+\lstdefinestyle{term}{numbers=none}
+
+\begin{document}
+\sloppy
+
+\begin{titlepage}
+    \centering
+    \IfFileExists{utm_logo(1).png}{%
+        \includegraphics[width=0.25\textwidth]{utm_logo(1).png}\\[0.6cm]%
+    }{%
+        \vspace*{2cm}%
+    }
+    {\large \textbf{UNIVERSITATEA TEHNICĂ A MOLDOVEI}}\\[0.2cm]
+    {\large Facultatea Calculatoare, Informatică și Microelectronică}\\[0.2cm]
+    {\large Departamentul Ingineria Software și Automatică}\\[2.5cm]
+
+    {\Large \textbf{LUCRAREA DE LABORATOR NR. 17 \& 18}}\\[0.4cm]
+    {\LARGE \textbf{Threads Share Memory, and Race (Linux) \&\\ A User-Level Thread Switch (xv6)}}\\[0.4cm]
+    {\large Disciplina: Sisteme de Operare}\\[2.5cm]
+
+    \begin{minipage}{0.45\textwidth}
+        \flushleft
+        \textbf{Done by:}\\
+        st. gr. \studentgroup\\
+        Daniel-Ioan \textsc{Strunga}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.50\textwidth}
+        \flushright
+        \textbf{Checked by:}\\
+        asist. univ. Patricia \textsc{Reițman}\\
+        asist. univ. Marius \textsc{Dumitrașcu}
+    \end{minipage}
+
+    \vfill
+    {\large Chișinău --- 2026}
+\end{titlepage}
+
+\newpage
+\tableofcontents
+\newpage
+
+\section{Scopul lucrării}
+Cele două laboratoare au aceeași temă: thread-urile. În Lab 17 (Track A, Linux) se arată ambele fețe ale memoriei comune. Două thread-uri ale aceluiași proces văd imediat aceeași variabilă, iar când o modifică amândouă fără protecție, actualizările se pierd (condiție de cursă). Cu patru thread-uri, pierderea crește. În Lab 18 (Track B, xv6) se construiește o bibliotecă de thread-uri în user space. Fiecare thread are propria stivă și un context salvat, adică registrele callee-saved. Comutarea între thread-uri o face o funcție în asamblare, \texttt{thread\_switch}, construită după același model ca \texttt{swtch} din kernel, dar fără nicio modificare a kernelului.
+
+Toate programele au fost rulate pe laptopul de laborator (Ubuntu 22.04, 4 CPU, \texttt{user@user-VPCEH1L0E}). Pentru xv6 s-a folosit QEMU 8.2.7, iar \texttt{bash os2026-setup.sh -{}-check} a trecut toate verificările. Comenzile sunt în \texttt{lab17/lab17\_commands.sh} și \texttt{lab18/lab18\_commands.sh}, iar ieșirea completă în fișierele \texttt{output.txt}.
+
+% =========================================================================
+\section{Laboratorul 17: Threads Share Memory, and Race (Linux)}
+
+\subsection{Partea 1 -- memorie comună și cursă (\texttt{fire.c})}
+\lstinputlisting[caption={fire.c -- două thread-uri, același contor, fără lock},language=C]{../lab17/fire.c}
+
+\begin{lstlisting}[caption={Compilare și trei rulări pe vaio},style=term]
+$ gcc -Wall -Wextra -pthread -o fire fire.c
+$ ./fire
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+expected: 2000000
+counter: 1169613 (lost updates: the race)
+$ ./fire
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+expected: 2000000
+counter: 1134199 (lost updates: the race)
+$ ./fire
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+expected: 2000000
+counter: 1156938 (lost updates: the race)
+\end{lstlisting}
+
+Compilarea nu dă niciun avertisment, chiar cu \texttt{-Wall -Wextra}. Contorul final nu ajunge niciodată la 2\,000\,000 și diferă la fiecare rulare. În aceste trei rulări, thread 2 a pornit înainte ca thread 1 să înceapă bucla, așa că a văzut 0. Ca să prind cazul descris în enunț, am rulat programul de 20 de ori:
+
+\begin{lstlisting}[caption={Ce vede thread 2 la pornire, 20 de rulări},style=term]
+$ for i in $(seq 20); do ./fire | grep "thread 2"; done | sort | uniq -c
+     19 thread 2 sees counter = 0
+      1 thread 2 sees counter = 345872
+\end{lstlisting}
+
+\textbf{Observe:}
+\begin{enumerate}
+    \item \textbf{Thread 2 afișează la început un contor diferit de 0. Ce dovedește asta despre memoria celor două thread-uri?}\\
+    Dovedește că thread-urile aceluiași proces au \textbf{aceeași memorie}. \texttt{counter} este o singură variabilă globală, nu o copie pentru fiecare thread. Thread 1 a apucat să o crească de 345\,872 de ori, iar thread 2 vede imediat valoarea, fără niciun mesaj sau apel de sistem între ele. Cazul este rar pe vaio, pentru că \texttt{pthread\_create} pentru al doilea thread durează mai puțin decât pornirea buclei primului. Cu patru thread-uri, situația apare des: thread 3 și thread 4 au văzut 3\,347, 5\,287 și 9\,096 (secțiunea~\ref{sec:p2}). La procese create cu \texttt{fork()}, copilul ar avea o copie a memoriei și n-ar vedea niciodată modificările părintelui.
+
+    \item \textbf{De ce contorul final este mai mic decât 2\,000\,000 și diferit la fiecare rulare?}\\
+    \texttt{counter++} nu este o singură operație. Compilat fără optimizări, devine trei instrucțiuni x86-64:
+\begin{lstlisting}[style=term]
+$ gcc -pthread -S -o - fire.c | grep -B1 -A3 "addq\s*\$1"
+	movq	counter(%rip), %rax     # 1. load:  citeste counter in registru
+	addq	$1, %rax                # 2. add:   registru + 1
+	movq	%rax, counter(%rip)     # 3. store: scrie registrul inapoi
+\end{lstlisting}
+    Presupunem că thread A face \emph{load} și citește 5, iar thread B face și el \emph{load} și citește tot 5, înainte ca A să scrie. Amândoi adună 1 și scriu 6. Au fost două incrementări, dar contorul a crescut cu 1, deci o actualizare s-a pierdut. Pe vaio se pierd aproximativ 42\% din cele 2\,000\,000 de incrementări. Numărul exact depinde de cum se intercalează cele două thread-uri pe cele 4 nuclee: planificator, cache, întreruperi. Toate acestea diferă de la o rulare la alta, de aceea și rezultatul diferă.
+\end{enumerate}
+
+\subsection{Partea 2 -- mai rău cu patru thread-uri (\texttt{fire4.c})}\label{sec:p2}
+\texttt{fire4.c} e același program, dar cu un tablou de patru thread-uri. La final afișează și câte incrementări s-au pierdut.
+\lstinputlisting[caption={fire4.c -- aceeași cursă, patru thread-uri},language=C]{../lab17/fire4.c}
+
+\begin{lstlisting}[caption={Trei rulări fire4},style=term]
+$ ./fire4
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+thread 3 sees counter = 0
+thread 4 sees counter = 9096
+expected: 4000000
+counter: 1183882 (lost: 2816118 = 70.4%)
+$ ./fire4
+...
+counter: 1292095 (lost: 2707905 = 67.7%)
+$ ./fire4
+...
+counter: 1269864 (lost: 2730136 = 68.3%)
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Contorul final, 10 rulări pentru fiecare},style=term]
+fire:  1249808 1154848 1183283 1069811 1374700 1296762 1161555 1150944 1184815 1215105
+fire4: 1656338 1427795 1419979 1650319 1471546 1847687 1446684 1514947 1622853 1850076
+\end{lstlisting}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Program & Așteptat & Obținut (10 rulări) & Pierdut \\
+\midrule
+\texttt{fire} (2 thread-uri)  & 2\,000\,000 & 1.07 -- 1.37 milioane & 31 -- 47\% \\
+\texttt{fire4} (4 thread-uri) & 4\,000\,000 & 1.42 -- 1.85 milioane & 54 -- 65\% \\
+\bottomrule
+\end{tabular}
+\caption{Pierderea crește cu numărul de thread-uri}
+\end{table}
+
+\textbf{Da, pierderea crește.} Cu patru thread-uri care fac load/add/store pe aceeași variabilă în același timp, pe patru nuclee, suprapunerile sunt mult mai dese. Patru thread-uri fac împreună de două ori mai multă muncă, dar contorul final crește puțin: în multe cazuri, trei thread-uri suprascriu valoarea scrisă de al patrulea.
+
+\textbf{Observe:}
+\begin{enumerate}\setcounter{enumi}{2}
+    \item \textbf{Într-o propoziție: ce idee ar opri pierderile?}\\
+    \textbf{Excluderea mutuală}: cei trei pași ai lui \texttt{counter++} trebuie să formeze o secțiune critică în care intră un singur thread odată. Asta se poate face cu un lock (\texttt{pthread\_mutex\_lock}/\texttt{unlock} în jurul lui \texttt{counter++}) sau cu o incrementare atomică (\texttt{\_\_atomic\_fetch\_add}).
+\end{enumerate}
+
+% =========================================================================
+\section{Laboratorul 18: A User-Level Thread Switch (xv6)}
+
+\subsection{Partea 1 -- comutarea}
+\textbf{1.1 \texttt{user/uthread.c}.} Am completat cele trei locuri marcate TODO în schelet. Thread-urile \texttt{thread\_b} și \texttt{thread\_c} sunt copii ale lui \texttt{thread\_a}, în care am schimbat \texttt{a} cu \texttt{b}, respectiv cu \texttt{c}, iar fiecare așteaptă flag-urile \emph{started} ale celorlalte două.
+
+\lstinputlisting[caption={struct context -- cele 14 registre callee-saved, câte 8 octeți},language=C,firstline=12,lastline=28,firstnumber=12]{../lab18/user/uthread.c}
+
+\lstinputlisting[caption={thread\_schedule -- comutarea (TODO 3)},language=C,firstline=70,lastline=75,firstnumber=70]{../lab18/user/uthread.c}
+
+\lstinputlisting[caption={thread\_create -- ra și sp pentru prima comutare (TODO 2)},language=C,firstline=78,lastline=91,firstnumber=78]{../lab18/user/uthread.c}
+
+\textbf{1.2 \texttt{user/uthread\_switch.S}.} Are aceeași formă ca \texttt{swtch} din \texttt{kernel/swtch.S}. Salvează 14 registre în \texttt{*old} (\texttt{a0}), le încarcă pe cele 14 din \texttt{*new} (\texttt{a1}), apoi execută \texttt{ret}.
+\lstinputlisting[caption={uthread\_switch.S}]{../lab18/user/uthread_switch.S}
+
+\textbf{1.3 Makefile.} Am adăugat \texttt{\$U/\_uthread} în \texttt{UPROGS}, iar la sfârșitul fișierului regula din enunț. Regula e necesară pentru că programul are două fișiere obiect, \texttt{uthread.o} și \texttt{uthread\_switch.o}.
+\begin{lstlisting}[caption={Makefile -- modificările (uthread.patch)},style=term]
+ 	$U/_zombie\
++	$U/_uthread\
+ ...
++$U/_uthread: $U/uthread.o $U/uthread_switch.o $(ULIB) $U/user.ld
++	$(LD) $(LDFLAGS) -T $U/user.ld -o $U/_uthread $U/uthread.o $U/uthread_switch.o $(ULIB)
++	$(OBJDUMP) -S $U/_uthread > $U/uthread.asm
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Compilarea pe vaio (cu -Wall -Werror, fără erori)},style=term]
+$ make fs.img
+riscv64-linux-gnu-gcc -Wall -Werror ... -c -o user/uthread.o user/uthread.c
+riscv64-linux-gnu-gcc    -c -o user/uthread_switch.o user/uthread_switch.S
+riscv64-linux-gnu-ld -z max-page-size=4096 -T user/user.ld -o user/_uthread user/uthread.o user/uthread_switch.o user/ulib.o user/usys.o user/printf.o user/umalloc.o
+riscv64-linux-gnu-objdump -S user/_uthread > user/uthread.asm
+-rwxrwxr-x 1 user user 40624 Nov 23 15:15 user/_uthread
+$ grep -A3 '<thread_switch>:' user/uthread.asm
+00000000000003a4 <thread_switch>:
+ 3a4:	00153023          	sd	ra,0(a0)
+ 3a8:	00253423          	sd	sp,8(a0)
+ 3ac:	e900                	sd	s0,16(a0)
+\end{lstlisting}
+
+\subsection{Partea 2 -- rularea}
+\begin{lstlisting}[caption={uthread în xv6 (QEMU 8.2.7, 3 CPU)},style=term]
+xv6 kernel is booting
+
+hart 1 starting
+hart 2 starting
+init: starting sh
+$ uthread
+thread_a started
+thread_b started
+thread_c started
+thread_c 0
+thread_a 0
+thread_b 0
+thread_c 1
+thread_a 1
+thread_b 1
+thread_c 2
+thread_a 2
+thread_b 2
+thread_c 3
+...
+thread_c 99
+thread_a 99
+thread_b 99
+thread_c: exit after 100
+thread_a: exit after 100
+thread_b: exit after 100
+thread_schedule: no runnable threads
+\end{lstlisting}
+
+Ieșirea este identică cu cea din enunț. Am verificat în \texttt{output.txt} că fiecare thread afișează exact 100 de linii (0--99) și că ordinea \texttt{c, a, b} se repetă de 100 de ori, fără nicio abatere. Thread-urile își dau rândul strict, pentru că fiecare cedează procesorul cu \texttt{thread\_yield()} după fiecare linie, iar planificatorul alege mereu următorul thread în ordine circulară.
+
+\textbf{Observe (notes.txt):}
+\begin{enumerate}
+    \item \textbf{Ce anume salvează și încarcă \texttt{thread\_switch}?}\\
+    Primește în \texttt{a0} adresa contextului thread-ului curent și în \texttt{a1} adresa contextului thread-ului următor. Cu 14 instrucțiuni \texttt{sd} salvează în \texttt{old} registrele callee-saved ale thread-ului curent: \texttt{ra}, \texttt{sp} și \texttt{s0}--\texttt{s11}, la offset-urile 0, 8, 16, \dots, 104. Apoi, cu 14 instrucțiuni \texttt{ld}, încarcă din \texttt{new} aceleași registre ale thread-ului următor. Altceva nu salvează, și nici nu trebuie. Registrele caller-saved (\texttt{a0}--\texttt{a7}, \texttt{t0}--\texttt{t6}) le-a salvat deja compilatorul, pe stivă, în funcția care a apelat \texttt{thread\_switch}, dacă mai avea nevoie de ele. Registrul \texttt{pc} nu se salvează direct, rolul lui îl are \texttt{ra}.
+
+    \item \textbf{De ce \texttt{ra} este registrul care face execuția să continue în celălalt thread?}\\
+    \texttt{ret} sare la adresa din \texttt{ra}. După ce s-au încărcat registrele thread-ului următor, \texttt{ret} nu se mai întoarce în thread-ul care a apelat \texttt{thread\_switch}. Sare la \texttt{ra}-ul celuilalt thread, adică imediat după apelul \texttt{thread\_switch} din \texttt{thread\_schedule}-ul lui, în momentul în care a cedat procesorul. În același timp, \texttt{sp} trece pe stiva acelui thread, deci variabilele lui locale, de exemplu \texttt{i} din bucla \texttt{for}, sunt exact cum le-a lăsat.
+
+    La prima rulare a unui thread nu există un apel anterior. De aceea \texttt{thread\_create} pune \texttt{ctx.ra} egal cu adresa funcției (\texttt{thread\_a}) și \texttt{ctx.sp} egal cu capătul stivei proprii (\texttt{t->stack + STACK\_SIZE}), pentru că stiva crește în jos. Astfel, primul \texttt{ret} „se întoarce'' la începutul lui \texttt{thread\_a}, pe stiva lui. Fără aceste două linii, \texttt{ra} ar fi 0 și prima comutare ar sări la adresa 0.
+\end{enumerate}
+
+% =========================================================================
+\section{Concluzii}
+\begin{enumerate}
+    \item \textbf{Memoria comună e și puterea, și pericolul thread-urilor.} Thread-urile aceluiași proces văd imediat aceeași variabilă, fără nicio comunicare explicită. Când o modifică fără protecție, \texttt{counter++}, care are de fapt trei pași, pierde actualizări: pe vaio, 31--47\% cu două thread-uri și 54--70\% cu patru.
+    \item \textbf{Mai multe thread-uri înseamnă mai multe pierderi}, iar rezultatul nu se poate reproduce. Soluția este excluderea mutuală: un lock sau o operație atomică în jurul secțiunii critice.
+    \item \textbf{Un thread este, de fapt, o stivă și câteva registre.} În Lab 18, comutarea între thread-uri înseamnă doar să salvezi și să încarci 14 registre. Registrul \texttt{ra} decide unde continuă execuția, iar \texttt{sp} decide pe ce stivă. Pentru un thread nou, \texttt{thread\_create} pregătește aceste două valori, ca primul \texttt{ret} să intre în funcția lui.
+    \item \textbf{Același mecanism ca în kernel, fără kernel.} \texttt{thread\_switch} are aceeași formă ca \texttt{swtch} din xv6, dar rulează în întregime în user space. Kernelul vede un singur proces, iar comutarea între thread-uri nu face niciun apel de sistem. Planificarea este cooperativă: un thread rulează până cedează singur procesorul cu \texttt{thread\_yield}.
+\end{enumerate}
+
+\end{document}
