@@ -1,0 +1,33 @@
+Lab 18: A User-Level Thread Switch (xv6)
+Rulat pe vaio (user@user-VPCEH1L0E, QEMU 8.2.7, 3 CPU), output in output.txt.
+bash os2026-setup.sh --check: OK. Fisiere: user/uthread.c, user/uthread_switch.S,
+Makefile (_uthread in UPROGS + regula proprie, vezi uthread.patch).
+
+Rezultat: thread_a/b/c pornesc, apoi isi dau randul strict (c, a, b) de 100 de ori fiecare,
+"exit after 100" pentru toate trei, la final "thread_schedule: no runnable threads".
+
+Observe: ce salveaza si ce incarca thread_switch? De ce ra face executia sa continue in
+celalalt thread?
+
+thread_switch(old, new) primeste in a0 adresa contextului thread-ului curent si in a1 adresa
+contextului urmatorului. Cu 14 instructiuni sd scrie in old registrele callee-saved ale
+thread-ului curent: ra, sp si s0..s11 (offset 0, 8, 16 ... 104). Cu 14 instructiuni ld
+incarca din new aceleasi registre ale thread-ului urmator. Nu salveaza nimic altceva:
+registrele caller-saved (a0-a7, t0-t6) sunt deja salvate de compilator pe stiva in
+functia care a apelat thread_switch, daca mai e nevoie de ele, iar pc nu se salveaza
+direct.
+
+ra (return address) este adresa la care sare instructiunea ret. Dupa ce s-au incarcat
+registrele lui new, ret nu se mai intoarce in thread-ul care a apelat thread_switch, ci la
+ra-ul celuilalt thread: adica imediat dupa apelul lui thread_switch din thread_schedule-ul
+lui, la momentul in care a cedat procesorul. Tot atunci sp s-a schimbat pe stiva acelui
+thread, deci variabilele lui locale (i din bucla for) sunt exact cum le-a lasat.
+
+La prima rulare a unui thread nu exista un apel anterior, de aceea thread_create pune
+ctx.ra = adresa functiei (thread_a) si ctx.sp = capatul stivei proprii
+(t->stack + STACK_SIZE, stiva creste in jos). Primul ret "se intoarce" astfel la inceputul
+lui thread_a, pe stiva lui. Fara aceste doua linii ra ar fi 0 si primul switch ar sari la
+adresa 0.
+
+Este acelasi mecanism ca swtch din kernel/swtch.S, dar complet in user space: nu exista
+niciun apel de sistem, iar kernelul vede un singur proces.

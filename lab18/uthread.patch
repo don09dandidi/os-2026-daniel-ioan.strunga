@@ -1,0 +1,15 @@
+Lab 18: modificarile din Makefile-ul xv6 (~/xv6-riscv). Fisierele noi sunt user/uthread.c
+si user/uthread_switch.S din acest folder.
+
+--- a/Makefile
++++ b/Makefile
+@@ UPROGS @@
+ 	$U/_zombie\
++	$U/_uthread\
+@@ end of file @@
+ fmt:
+ 	clang-format -i $(wildcard kernel/*.[ch] user/*.[ch] mkfs/*.c)
++
++$U/_uthread: $U/uthread.o $U/uthread_switch.o $(ULIB) $U/user.ld
++	$(LD) $(LDFLAGS) -T $U/user.ld -o $U/_uthread $U/uthread.o $U/uthread_switch.o $(ULIB)
++	$(OBJDUMP) -S $U/_uthread > $U/uthread.asm
