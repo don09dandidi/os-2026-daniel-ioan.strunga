@@ -1,0 +1,66 @@
+===== system =====
+$ uname -a
+Linux user-VPCEH1L0E 6.8.0-138-generic #138~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Fri Aug  7 13:43:15 UTC  x86_64 x86_64 x86_64 GNU/Linux
+$ nproc
+4
+$ gcc --version | head -1
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+===== PART 1: fire (2 threads) =====
+$ gcc -Wall -Wextra -pthread -o fire fire.c
+$ ./fire
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+expected: 2000000
+counter: 1169613 (lost updates: the race)
+$ ./fire
+thread 1 sees counter = 0
+thread 2 sees counter = 21129
+expected: 2000000
+counter: 1134199 (lost updates: the race)
+$ ./fire
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+expected: 2000000
+counter: 1156938 (lost updates: the race)
+
+===== PART 2: fire4 (4 threads) =====
+$ gcc -Wall -Wextra -pthread -o fire4 fire4.c
+$ ./fire4
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+thread 3 sees counter = 7326
+thread 4 sees counter = 12411
+expected: 4000000
+counter: 1183882 (lost: 2816118 = 70.4%)
+$ ./fire4
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+thread 4 sees counter = 7828
+thread 3 sees counter = 0
+expected: 4000000
+counter: 1292095 (lost: 2707905 = 67.7%)
+$ ./fire4
+thread 1 sees counter = 0
+thread 2 sees counter = 0
+thread 3 sees counter = 0
+thread 4 sees counter = 6576
+expected: 4000000
+counter: 1269864 (lost: 2730136 = 68.3%)
+
+===== Part 1 Observe: what thread 2 sees at its start, 20 runs =====
+$ for i in $(seq 20); do ./fire | grep "thread 2"; done | sort | uniq -c
+     19 thread 2 sees counter = 0
+      1 thread 2 sees counter = 345872
+
+===== 2 vs 4 threads: final counter over 10 runs =====
+fire: 1249808 1154848 1183283 1069811 1374700 1296762 1161555 1150944 1184815 1215105
+fire4: 1656338 1427795 1419979 1650319 1471546 1847687 1446684 1514947 1622853 1850076
+
+===== counter++ in assembly (gcc -S, no -O) =====
+$ gcc -pthread -S -o - fire.c | grep -B1 -A3 "addq\s*\$1"
+	movq	counter(%rip), %rax
+	addq	$1, %rax
+	movq	%rax, counter(%rip)
+	addl	$1, -12(%rbp)
+.L2:
