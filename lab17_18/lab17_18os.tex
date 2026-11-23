@@ -83,7 +83,7 @@ Toate programele au fost rulate pe laptopul de laborator (Ubuntu 22.04, 4 CPU, \
 \section{Laboratorul 17: Threads Share Memory, and Race (Linux)}
 
 \subsection{Partea 1 -- memorie comună și cursă (\texttt{fire.c})}
-\lstinputlisting[caption={fire.c -- două thread-uri, același contor, fără lock},language=C]{../lab17/fire.c}
+\lstinputlisting[caption={fire.c -- două thread-uri, același contor, fără lock},language=C]{lab17/fire.c}
 
 \begin{lstlisting}[caption={Compilare și trei rulări pe vaio},style=term]
 $ gcc -Wall -Wextra -pthread -o fire fire.c
@@ -130,7 +130,7 @@ $ gcc -pthread -S -o - fire.c | grep -B1 -A3 "addq\s*\$1"
 
 \subsection{Partea 2 -- mai rău cu patru thread-uri (\texttt{fire4.c})}\label{sec:p2}
 \texttt{fire4.c} e același program, dar cu un tablou de patru thread-uri. La final afișează și câte incrementări s-au pierdut.
-\lstinputlisting[caption={fire4.c -- aceeași cursă, patru thread-uri},language=C]{../lab17/fire4.c}
+\lstinputlisting[caption={fire4.c -- aceeași cursă, patru thread-uri},language=C]{lab17/fire4.c}
 
 \begin{lstlisting}[caption={Trei rulări fire4},style=term]
 $ ./fire4
@@ -180,14 +180,14 @@ Program & Așteptat & Obținut (10 rulări) & Pierdut \\
 \subsection{Partea 1 -- comutarea}
 \textbf{1.1 \texttt{user/uthread.c}.} Am completat cele trei locuri marcate TODO în schelet. Thread-urile \texttt{thread\_b} și \texttt{thread\_c} sunt copii ale lui \texttt{thread\_a}, în care am schimbat \texttt{a} cu \texttt{b}, respectiv cu \texttt{c}, iar fiecare așteaptă flag-urile \emph{started} ale celorlalte două.
 
-\lstinputlisting[caption={struct context -- cele 14 registre callee-saved, câte 8 octeți},language=C,firstline=12,lastline=28,firstnumber=12]{../lab18/user/uthread.c}
+\lstinputlisting[caption={struct context -- cele 14 registre callee-saved, câte 8 octeți},language=C,firstline=12,lastline=28,firstnumber=12]{lab18/user/uthread.c}
 
-\lstinputlisting[caption={thread\_schedule -- comutarea (TODO 3)},language=C,firstline=70,lastline=75,firstnumber=70]{../lab18/user/uthread.c}
+\lstinputlisting[caption={thread\_schedule -- comutarea (TODO 3)},language=C,firstline=70,lastline=75,firstnumber=70]{lab18/user/uthread.c}
 
-\lstinputlisting[caption={thread\_create -- ra și sp pentru prima comutare (TODO 2)},language=C,firstline=78,lastline=91,firstnumber=78]{../lab18/user/uthread.c}
+\lstinputlisting[caption={thread\_create -- ra și sp pentru prima comutare (TODO 2)},language=C,firstline=78,lastline=91,firstnumber=78]{lab18/user/uthread.c}
 
 \textbf{1.2 \texttt{user/uthread\_switch.S}.} Are aceeași formă ca \texttt{swtch} din \texttt{kernel/swtch.S}. Salvează 14 registre în \texttt{*old} (\texttt{a0}), le încarcă pe cele 14 din \texttt{*new} (\texttt{a1}), apoi execută \texttt{ret}.
-\lstinputlisting[caption={uthread\_switch.S}]{../lab18/user/uthread_switch.S}
+\lstinputlisting[caption={uthread\_switch.S}]{lab18/user/uthread_switch.S}
 
 \textbf{1.3 Makefile.} Am adăugat \texttt{\$U/\_uthread} în \texttt{UPROGS}, iar la sfârșitul fișierului regula din enunț. Regula e necesară pentru că programul are două fișiere obiect, \texttt{uthread.o} și \texttt{uthread\_switch.o}.
 \begin{lstlisting}[caption={Makefile -- modificările (uthread.patch)},style=term]
